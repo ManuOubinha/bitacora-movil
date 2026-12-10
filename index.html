@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bitácora móvil</title>
+<meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1117" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bitácora">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<!--
+  BITÁCORA MÓVIL · versión sencilla para apuntar jornadas de pesca en el barco, sin cobertura.
+  - Guarda en el propio móvil (localStorage «bitacora-movil-v1»). No envía nada a ningún servidor.
+  - «Pasar al ordenador» crea un archivo .json ({bitacoraMovil:1,…}) que se comparte (WhatsApp, correo, Drive…) o se descarga.
+    En el ordenador: Bitácora → Pesca → «📲 Importar del móvil» (o Ajustes → Importar copia). Las jornadas llevan un id propio
+    («m-…»), así que importar dos veces el mismo archivo no duplica nada.
+  - Formato de cada jornada = el de la app del ordenador: {id,created,edited,date,start,end,place,crew,lonja,costs,notes,
+    catches:[{sp,gear,kg,dest}]}. Las condiciones (luna, marea, viento…) las calcula el ordenador al importar.
+-->
+<style>
+:root{--bg:#f8fafc;--card:#fff;--ink:#121926;--muted:#5d6878;--line:#e3e8ef;--soft:#eef2f6;--brand:#1963ef;--brand-50:#eef4fe;
+  --green:#16a34a;--amber:#f59e0b;--red:#e5484d;--shadow:0 1px 1.5px #0000000d,0 10px 30px -18px #0000004d;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1117;--card:#161b26;--ink:#eef2f6;--muted:#9aa4b2;--line:#262d3b;--soft:#1d2330;
+  --brand:#5b8df3;--brand-50:#1a2540;--green:#22c55e;--red:#f26d71;--shadow:0 1px 1.5px #0000004d,0 10px 30px -18px #000;color-scheme:dark}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Inter","Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
+  background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--ink);color:var(--card);display:grid;place-items:center;flex:none}
+.logo svg{width:22px;height:22px}
+header h1{font-size:17px;margin:0;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+header h1 small{display:block;font-size:12px;font-weight:500;color:var(--muted);letter-spacing:0}
+header .back{margin-left:auto}
+main{padding:16px 16px calc(110px + env(safe-area-inset-bottom));max-width:620px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
+.muted{color:var(--muted)} .small{font-size:13.5px}
+.btn{border:0;border-radius:999px;padding:12px 18px;font-weight:700;background:var(--brand);color:#fff;cursor:pointer;min-height:48px;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn:active{transform:scale(.98)}
+.btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.btn.dark{background:var(--ink);color:var(--bg)}
+.btn.sm{min-height:38px;padding:7px 14px;font-size:14px}
+.btn.wide{width:100%}
+.btn:disabled{opacity:.45}
+.hello{margin:4px 2px 16px}
+.hello .d{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--brand)}
+.hello h2{font-size:28px;font-weight:800;letter-spacing:-.03em;margin:2px 0 0}
+.send{display:flex;gap:12px;align-items:center}
+.send .n{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1;min-width:44px;text-align:center}
+.send .t{flex:1}
+.list{display:grid;gap:10px}
+.jr{display:grid;grid-template-columns:1fr auto;gap:2px 10px;text-align:left;width:100%;background:var(--card);border:1px solid var(--line);
+  border-radius:16px;padding:12px 14px;cursor:pointer}
+.jr b{font-size:15.5px} .jr .kg{font-weight:800;text-align:right;font-variant-numeric:tabular-nums}
+.jr .sp{grid-column:1/-1;font-size:13.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--soft);color:var(--muted)}
+.chip.p{background:color-mix(in srgb,var(--amber) 18%,transparent);color:#b45309}
+.chip.ok{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
+@media (prefers-color-scheme:dark){.chip.p{color:#fbbf24}}
+h3{font-size:12.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:18px 4px 8px;font-weight:700}
+label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:12px}
+input,select,textarea{display:block;width:100%;margin-top:5px;min-height:48px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);
+  background:var(--card);font-size:16.5px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 4px color-mix(in srgb,var(--brand) 20%,transparent)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.withbtn{display:flex;gap:6px;align-items:flex-end}.withbtn input{flex:1}.withbtn .btn{min-height:48px;padding:0 12px;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.spc{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:11px 17px;font-weight:650;min-height:48px;cursor:pointer;font-size:16.5px}
+.spc.on{background:var(--brand-50);border-color:var(--brand);color:var(--brand)}
+.catch{border:1px solid var(--line);border-radius:16px;padding:10px 12px;margin-bottom:10px;background:var(--card)}
+.catch .line{display:flex;align-items:center;gap:10px}
+.catch .line b{font-size:18px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kgbox{display:flex;align-items:center;gap:4px}.kgbox input{width:104px;margin:0;font-size:24px;font-weight:800;text-align:right;padding:6px 10px}
+.kgbox i{font-style:normal;color:var(--muted);font-weight:600}
+.catch .opt{border:0;background:none;padding:6px 0 0;font-size:13.5px;color:var(--muted);cursor:pointer;text-align:left}
+.catch .opt span{color:var(--brand);font-weight:600;margin-left:4px}
+.optbox{margin-top:8px}.optbox select{margin:0}
+.link{border:0;background:none;color:var(--brand);font-weight:600;padding:4px 0;cursor:pointer;font-size:14px}
+.more{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:4px 16px;margin-top:16px}
+.more[open]{padding-bottom:16px}
+.more summary{cursor:pointer;padding:12px 0;font-weight:700;list-style:none}
+.more summary::-webkit-details-marker{display:none}
+.more summary::before{content:'＋ ';color:var(--brand)}.more[open] summary::before{content:'－ '}
+#dateIn{margin-top:8px}
+.catch .top b{font-size:17px;flex:1}
+.catch .rm{border:0;background:var(--soft);width:36px;height:36px;border-radius:50%;font-size:18px;cursor:pointer;color:var(--muted)}
+.catch .row2{display:grid;grid-template-columns:1fr 112px;gap:8px}
+.catch .row2 input{font-size:22px;font-weight:800;text-align:right}
+.seg{display:flex;background:var(--soft);border-radius:999px;padding:3px;margin-top:8px}
+.seg button{flex:1;border:0;background:none;border-radius:999px;padding:8px 6px;font-size:13.5px;font-weight:650;color:var(--muted);cursor:pointer}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px #0000001f}
+.step{display:flex;align-items:center;gap:8px;margin-top:5px}
+.step button{width:48px;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:22px;cursor:pointer}
+.step output{flex:1;text-align:center;font-size:20px;font-weight:800}
+.total{display:flex;justify-content:space-between;align-items:baseline;padding:4px 4px 0}
+.total b{font-size:22px}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:12px 16px calc(12px + env(safe-area-inset-bottom));
+  background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);display:flex;gap:10px}
+.bar .btn{flex:1}
+.empty{text-align:center;padding:26px 10px;color:var(--muted)}
+.empty svg{width:64px;height:64px;color:var(--brand);opacity:.8}
+.sheet-bg{position:fixed;inset:0;z-index:20;background:#0008;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--card);width:100%;max-width:620px;border-radius:24px 24px 0 0;padding:22px 18px calc(18px + env(safe-area-inset-bottom));display:grid;gap:12px;
+  animation:up .22s ease}
+.sheet h4{margin:0;font-size:20px;letter-spacing:-.02em}.sheet p{margin:0}
+@keyframes up{from{transform:translateY(40px);opacity:0}}
+.toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--bg);
+  padding:10px 16px;border-radius:999px;font-weight:600;font-size:14.5px;box-shadow:var(--shadow);white-space:nowrap}
+[hidden]{display:none!important}
+.foot{font-size:12.5px;color:var(--muted);text-align:center;margin-top:18px;line-height:1.5}
+</style>
+</head>
+<body>
+<header>
+  <span class="logo"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"><path d="M5 37h54l-9 13H14z"/><path d="M17 37 32 10l15 27"/><path d="M32 10v27"/></svg></span>
+  <h1>Bitácora<small id="hdrSub">Ría de Arousa · móvil</small></h1>
+  <button type="button" class="btn ghost sm back" id="backBtn" hidden>← Volver</button>
+</header>
+
+<main>
+<!-- ============ INICIO ============ -->
+<section id="vHome">
+  <div class="hello"><div class="d" id="today"></div><h2>Jornadas</h2></div>
+  <div class="card send">
+    <div class="n" id="pendN">0</div>
+    <div class="t"><b id="pendT">Nada pendiente</b><div class="small muted" id="pendS">Todo está pasado al ordenador.</div></div>
+  </div>
+  <button type="button" class="btn dark wide" id="sendBtn" style="margin-bottom:6px">📤 Pasar al ordenador</button>
+  <h3>Últimas jornadas</h3>
+  <div class="list" id="list"></div>
+  <p class="foot">Los datos se guardan solo en este móvil, sin internet.<br>Pásalos al ordenador de vez en cuando con «📤 Pasar al ordenador».<br>
+    <button type="button" class="btn ghost sm" id="resendBtn" style="margin-top:10px">Volver a enviar las últimas 30</button></p>
+</section>
+
+<!-- ============ JORNADA ============ -->
+<section id="vForm" hidden>
+  <form id="f" autocomplete="off">
+    <div class="hello"><div class="d" id="fDay"></div><h2 id="fTitle">Pesca de hoy</h2>
+      <button type="button" class="link" id="dateBtn">Cambiar fecha</button><input type="date" name="date" id="dateIn" hidden></div>
+
+    <div class="chips" id="spChips"></div>
+    <div class="withbtn" style="margin:10px 0 16px"><input id="spOther" list="spList" placeholder="Otra especie…"><button type="button" class="btn ghost" id="spAdd">＋</button></div>
+
+    <div id="catches"></div>
+    <div class="total" id="totalBox" hidden><span class="muted">Total</span><b id="total">0 kg</b></div>
+    <p class="small muted" id="noCatch">Toca las especies que has pescado y escribe los kilos.<br>Si no se pescó nada, guarda igual: cuenta como día de mar.</p>
+
+    <details class="more" id="more">
+      <summary>Más datos <span class="muted small">(opcional: horas, zona, lonja, tripulantes, gastos, notas)</span></summary>
+      <div class="two">
+        <label>Salida<input type="time" name="start"></label>
+        <label>Llegada<input type="time" name="end"></label>
+      </div>
+      <label>Zona / caladero<input name="place" list="placeList" placeholder="Bajo de Areoso"></label>
+      <label>Lonja<select name="lonja" id="lonjaSel"></select></label>
+      <div class="two">
+        <label>Tripulantes<div class="step"><button type="button" data-st="-1">−</button><output id="crewOut">1</output><button type="button" data-st="1">+</button></div></label>
+        <label>Gastos del día (€)<input name="costs" inputmode="decimal" placeholder="cebo, hielo…"></label>
+      </div>
+      <label style="margin:0">Notas<textarea name="notes" rows="2" placeholder="Mucho alga en las nasas…"></textarea></label>
+    </details>
+    <button type="button" class="btn ghost wide" id="delBtn" hidden style="color:var(--red);margin-top:14px">Borrar esta jornada</button>
+  </form>
+</section>
+</main>
+
+<div class="bar" id="barHome"><button type="button" class="btn" id="newBtn">＋ Apuntar la pesca de hoy</button><button type="button" class="btn ghost" id="otherBtn" style="flex:0 0 auto">Otro día</button></div>
+<div class="bar" id="barForm" hidden><button type="button" class="btn ghost" id="cancelBtn" style="flex:0 0 auto">Cancelar</button><button type="button" class="btn" id="saveBtn">Guardar jornada</button></div>
+
+<datalist id="spList"></datalist><datalist id="placeList"></datalist>
+
+<script>
+(()=>{
+'use strict';
+const KEY='bitacora-movil-v1';
+// mismas listas que la app del ordenador
+const SPECIES=['Pulpo','Nécora','Centolla','Camarón','Choco','Calamar','Faneca','Robaliza','Sargo','Maragota','Pinto','Congrio',
+  'Lenguado','Rodaballo','Rape','Merluza','Xurelo','Xarda','Sardina','Salmonete','Raya','Abadejo','Muxo','Navaja','Longueirón',
+  'Berberecho','Almeja fina','Almeja babosa','Almeja japónica','Mejillón','Ostra','Vieira','Zamburiña','Percebe'];
+const GEARS=['Nasas','Enmalle (miños, betas, rascos)','Trasmallo','Palangre','Liñas y poteras','Xeito / cerco','Marisqueo a flote','Batea','Otro'];
+const LONJAS=['A Illa de Arousa','Vilanova de Arousa','Cambados','O Grove','Vilaxoán','Carril','Rianxo','Cabo de Cruz','Escarabote','A Pobra do Caramiñal','Ribeira','Aguiño','Palmeira'];
+const DESTS=[['Lonja','Lonja'],['Consumo propio','Propio'],['Descarte','Descarte']];
+const DEF_CHIPS=['Pulpo','Nécora','Choco','Centolla','Camarón','Faneca','Robaliza','Sargo'];
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ld=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const hm=d=>`${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const num=v=>{const n=parseFloat(String(v??'').replace(',','.'));return isFinite(n)?n:0};
+const kgTxt=n=>(Math.round(n*10)/10).toLocaleString('es-ES')+' kg';
+const uid=()=>'m-'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+let D;
+try{D=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!D||!Array.isArray(D.jornadas)) D={v:1,jornadas:[],prefs:{}};
+D.prefs=D.prefs||{}; D.prefs.gearOf=D.prefs.gearOf||{};
+const save=()=>localStorage.setItem(KEY,JSON.stringify(D));
+try{navigator.storage?.persist?.()}catch(e){}
+
+/* ---------- vistas ---------- */
+let editing=null, rows=[], crew=1;
+function show(v){
+  $('#vHome').hidden=v!=='home'; $('#vForm').hidden=v!=='form';
+  $('#barHome').hidden=v!=='home'; $('#barForm').hidden=v!=='form'; $('#backBtn').hidden=v!=='form';
+  window.scrollTo(0,0);
+  if(v==='home') renderHome();
+}
+const pending=()=>D.jornadas.filter(j=>!j.sent||(j.edited||0)>j.sent);
+function renderHome(){
+  const now=new Date();
+  $('#today').textContent=now.toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
+  const p=pending().length;
+  $('#pendN').textContent=p;
+  $('#pendT').textContent=p?`${p===1?'1 jornada':p+' jornadas'} sin pasar al ordenador`:'Nada pendiente';
+  $('#pendS').textContent=p?'Pásalas cuando puedas: se envían en un archivo.':D.jornadas.length?'Todo está pasado al ordenador.':'Apunta tu primera jornada.';
+  $('#sendBtn').disabled=!p;
+  const tj=todayJ(); $('#newBtn').textContent=tj?`✎ Seguir con la de hoy (${kgTxt((tj.catches||[]).reduce((s,c)=>s+num(c.kg),0))})`:'＋ Apuntar la pesca de hoy';
+  const L=[...D.jornadas].sort((a,b)=>(b.date+(b.start||'')).localeCompare(a.date+(a.start||''))).slice(0,40);
+  $('#list').innerHTML=L.length?L.map(j=>{
+    const kg=(j.catches||[]).reduce((s,c)=>s+num(c.kg),0), pend=!j.sent||(j.edited||0)>j.sent;
+    const f=new Date(j.date+'T12:00').toLocaleDateString('es-ES',{weekday:'short',day:'numeric',month:'short'});
+    return `<button type="button" class="jr" data-id="${j.id}"><b>${esc(f)}${j.place?' · '+esc(j.place):''}</b><span class="kg">${kgTxt(kg)}</span>
+      <span class="sp">${esc((j.catches||[]).map(c=>c.sp+(num(c.kg)?' '+kgTxt(num(c.kg)):'')).join(' · ')||'Sin capturas')}</span>
+      <span><span class="chip ${pend?'p':'ok'}">${pend?'Pendiente':'✓ Pasada'}</span></span></button>`}).join('')
+    :`<div class="empty"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="M5 37h54l-9 13H14z"/><path d="M17 37 32 10l15 27"/><path d="M32 10v27"/></svg><p>Aún no hay jornadas.<br>Pulsa «＋ Apuntar la pesca de hoy».</p></div>`;
+}
+
+/* ---------- formulario ---------- */
+const F=$('#f');
+$('#lonjaSel').innerHTML=LONJAS.map(l=>`<option>${esc(l)}</option>`).join('');
+function usedSpecies(){const c={};for(const j of D.jornadas)for(const x of j.catches||[])c[x.sp]=(c[x.sp]||0)+1;
+  return Object.keys(c).sort((a,b)=>c[b]-c[a])}
+function renderChips(){
+  const used=usedSpecies(), list=[...new Set([...used,...DEF_CHIPS])].slice(0,10), inRows=new Set(rows.map(r=>r.sp));
+  $('#spChips').innerHTML=list.map(s=>`<button type="button" class="spc${inRows.has(s)?' on':''}" data-sp="${esc(s)}">${esc(s)}</button>`).join('');
+  $('#spList').innerHTML=[...new Set([...used,...SPECIES])].map(s=>`<option value="${esc(s)}">`).join('');
+  const places=[...new Set(D.jornadas.map(j=>j.place).filter(Boolean))];
+  $('#placeList').innerHTML=places.map(s=>`<option value="${esc(s)}">`).join('');
+}
+function renderRows(){
+  $('#catches').innerHTML=rows.map((r,i)=>`<div class="catch" data-i="${i}">
+    <div class="line"><b>${esc(r.sp)}</b>
+      <span class="kgbox"><input data-k="kg" inputmode="decimal" placeholder="0" value="${r.kg===''||r.kg==null?'':esc(String(r.kg).replace('.',','))}" aria-label="Kilos de ${esc(r.sp)}"><i>kg</i></span>
+      <button type="button" class="rm" data-rm="${i}" aria-label="Quitar">×</button></div>
+    <button type="button" class="opt" data-opt="${i}">${esc(r.gear)} · ${esc((DESTS.find(d=>d[0]===r.dest)||DESTS[0])[1])} <span>cambiar</span></button>
+    <div class="optbox" ${r.open?'':'hidden'}><select data-k="gear" aria-label="Arte">${GEARS.map(g=>`<option${g===r.gear?' selected':''}>${esc(g)}</option>`).join('')}</select>
+      <div class="seg">${DESTS.map(([v,t])=>`<button type="button" data-dest="${v}" class="${r.dest===v?'on':''}">${t}</button>`).join('')}</div></div></div>`).join('');
+  const kg=rows.reduce((s,r)=>s+num(r.kg),0);
+  $('#totalBox').hidden=!rows.length; $('#noCatch').hidden=!!rows.length; $('#total').textContent=kgTxt(kg);
+  renderChips();
+}
+function addSpecies(sp){
+  sp=String(sp||'').trim(); if(!sp) return;
+  let i=rows.findIndex(r=>r.sp.toLowerCase()===sp.toLowerCase());
+  if(i<0){rows.push({sp,gear:D.prefs.gearOf[sp]||D.prefs.gear||GEARS[0],kg:'',dest:'Lonja'});i=rows.length-1}
+  renderRows();
+  const inp=document.querySelector(`.catch[data-i="${i}"] [data-k="kg"]`); inp?.focus(); inp?.scrollIntoView({block:'center',behavior:'smooth'});
+}
+$('#spChips').onclick=e=>{const b=e.target.closest('[data-sp]');if(b) addSpecies(b.dataset.sp)};
+$('#spAdd').onclick=()=>{addSpecies($('#spOther').value);$('#spOther').value=''};
+$('#spOther').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#spAdd').click()}};
+$('#catches').addEventListener('input',e=>{const c=e.target.closest('.catch');if(!c)return;const r=rows[+c.dataset.i],k=e.target.dataset.k;
+  if(k){r[k]=e.target.value; if(k==='kg'){$('#total').textContent=kgTxt(rows.reduce((s,x)=>s+num(x.kg),0))}}});
+$('#catches').addEventListener('change',e=>{const c=e.target.closest('.catch');if(!c||!e.target.dataset.k)return;rows[+c.dataset.i][e.target.dataset.k]=e.target.value;
+  if(e.target.dataset.k==='gear') optTxt(c)});
+const optTxt=c=>{const r=rows[+c.dataset.i];c.querySelector('.opt').innerHTML=`${esc(r.gear)} · ${esc((DESTS.find(d=>d[0]===r.dest)||DESTS[0])[1])} <span>cambiar</span>`};
+$('#catches').onclick=e=>{
+  const rm=e.target.closest('[data-rm]'); if(rm){rows.splice(+rm.dataset.rm,1);renderRows();return}
+  const o=e.target.closest('[data-opt]'); if(o){const c=o.closest('.catch'),r=rows[+c.dataset.i];r.open=!r.open;c.querySelector('.optbox').hidden=!r.open;return}
+  const d=e.target.closest('[data-dest]'); if(d){const c=d.closest('.catch');rows[+c.dataset.i].dest=d.dataset.dest;
+    c.querySelectorAll('[data-dest]').forEach(b=>b.classList.toggle('on',b===d));optTxt(c)}};
+F.addEventListener('click',e=>{const b=e.target.closest('[data-now]');if(b) F[b.dataset.now].value=hm(new Date());
+  const s=e.target.closest('[data-st]');if(s){crew=Math.max(1,Math.min(20,crew+ +s.dataset.st));$('#crewOut').textContent=crew}});
+
+function openForm(j){
+  editing=j?j.id:null; F.reset();
+  const today=ld(new Date());
+  F.date.value=j?.date||today; F.start.value=j?.start||''; F.end.value=j?.end||''; $('#dateIn').hidden=true; $('#dateBtn').hidden=false;
+  F.place.value=j?.place??(D.prefs.place||''); F.costs.value=j?.costs?String(j.costs).replace('.',','):''; F.notes.value=j?.notes||'';
+  F.lonja.value=j?.lonja||D.prefs.lonja||LONJAS[0];
+  crew=j?.crew||D.prefs.crew||1; $('#crewOut').textContent=crew;
+  rows=structuredClone(j?.catches||[]);
+  dayTitle(); $('#more').open=false;
+  $('#delBtn').hidden=!j;
+  renderRows(); show('form');
+}
+function dayTitle(){const d=F.date.value||ld(new Date()), t=ld(new Date()), y=ld(new Date(Date.now()-864e5));
+  $('#fTitle').textContent=d===t?'Pesca de hoy':d===y?'Pesca de ayer':'Pesca del '+new Date(d+'T12:00').toLocaleDateString('es-ES',{day:'numeric',month:'long'});
+  $('#fDay').textContent=new Date(d+'T12:00').toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})+(editing?' · editando':'')}
+F.date.onchange=dayTitle;
+$('#dateBtn').onclick=()=>{$('#dateBtn').hidden=true;const i=$('#dateIn');i.hidden=false;i.focus();try{i.showPicker()}catch(e){}};
+const todayJ=()=>D.jornadas.find(j=>j.date===ld(new Date()));
+$('#newBtn').onclick=()=>openForm(todayJ()||null);
+$('#otherBtn').onclick=()=>{openForm(null);$('#dateBtn').click()};
+$('#list').onclick=e=>{const b=e.target.closest('[data-id]');if(b) openForm(D.jornadas.find(j=>j.id===b.dataset.id))};
+$('#backBtn').onclick=$('#cancelBtn').onclick=()=>show('home');
+$('#saveBtn').onclick=()=>{
+  if(!F.date.value){toast('Pon la fecha');F.date.focus();return}
+  const catches=rows.filter(r=>r.sp).map(r=>({sp:r.sp,gear:r.gear,kg:num(r.kg),dest:r.dest||'Lonja'}));
+  const j={date:F.date.value,start:F.start.value,end:F.end.value,place:F.place.value.trim(),crew,lonja:F.lonja.value,
+    costs:num(F.costs.value),notes:F.notes.value.trim(),catches};
+  for(const c of catches){D.prefs.gearOf[c.sp]=c.gear;D.prefs.gear=c.gear}
+  D.prefs.lonja=j.lonja; D.prefs.crew=crew; if(j.place) D.prefs.place=j.place;
+  const old=D.jornadas.find(x=>x.id===editing);
+  if(old) Object.assign(old,j,{edited:Date.now()}); else D.jornadas.push({id:uid(),created:Date.now(),...j});
+  save(); show('home'); toast(`✓ Guardado · ${kgTxt(catches.reduce((s,c)=>s+c.kg,0))}`);
+};
+$('#delBtn').onclick=()=>sheet('¿Borrar esta jornada?','Se borra solo de este móvil. Si ya la pasaste al ordenador, allí sigue estando.',
+  [['Borrar','btn',()=>{D.jornadas=D.jornadas.filter(j=>j.id!==editing);save();show('home');toast('Jornada borrada')}],['Cancelar','btn ghost']]);
+
+/* ---------- pasar al ordenador ---------- */
+async function sendFile(list,markIds){
+  if(!list.length){toast('No hay jornadas que enviar');return}
+  const now=new Date();
+  const payload={bitacoraMovil:1,v:1,origen:'Bitácora móvil',exportado:now.toISOString(),
+    jornadas:list.map(({sent,...j})=>j)};
+  const name=`bitacora-movil-${ld(now)}-${pad(now.getHours())}${pad(now.getMinutes())}.json`;
+  const blob=new Blob([JSON.stringify(payload,null,1)],{type:'application/json'});
+  const file=new File([blob],name,{type:'application/json'});
+  let how='descargado';
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Bitácora: jornadas del móvil',text:`${list.length} jornada(s) para importar en la Bitácora del ordenador`});how='compartido'}
+    else throw 0;
+  }catch(err){
+    if(err&&err.name==='AbortError'){toast('Envío cancelado');return}
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
+  }
+  sheet(`Archivo ${how}`,`¿Ha llegado bien «${name}» al ordenador? Si dices que sí, estas ${list.length} jornada(s) se marcan como pasadas (siguen guardadas aquí). En el ordenador: Pesca → «📲 Importar del móvil».`,
+    [['Sí, marcar como pasadas','btn',()=>{const t=Date.now();for(const j of D.jornadas) if(markIds.includes(j.id)) j.sent=t;save();renderHome();toast('✓ Marcadas como pasadas')}],
+     ['Todavía no','btn ghost']]);
+}
+$('#sendBtn').onclick=()=>{const p=pending();sendFile(p,p.map(j=>j.id))};
+$('#resendBtn').onclick=()=>{const L=[...D.jornadas].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,30);sendFile(L,L.map(j=>j.id))};
+
+/* ---------- utilidades de interfaz ---------- */
+function sheet(title,text,buttons){
+  const bg=document.createElement('div');bg.className='sheet-bg';
+  bg.innerHTML=`<div class="sheet" role="dialog" aria-modal="true"><h4>${esc(title)}</h4><p class="muted">${esc(text)}</p>${buttons.map((b,i)=>`<button type="button" class="${b[1]} wide" data-b="${i}">${esc(b[0])}</button>`).join('')}</div>`;
+  bg.onclick=e=>{const b=e.target.closest('[data-b]');if(!b&&e.target!==bg)return;bg.remove();if(b) buttons[+b.dataset.b][2]?.()};
+  document.body.appendChild(bg);
+}
+let tt;function toast(t){document.querySelector('.toast')?.remove();const d=document.createElement('div');d.className='toast';d.textContent=t;
+  document.body.appendChild(d);clearTimeout(tt);tt=setTimeout(()=>d.remove(),2200)}
+window.addEventListener('popstate',()=>{if(!$('#vForm').hidden) show('home')});
+
+show('home');
+// funciona sin cobertura cuando está publicada en https (en un archivo local no hace falta)
+if('serviceWorker' in navigator&&location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+window.__movil={D,save,show}; // para pruebas
+})();
+</script>
+</body>
+</html>
